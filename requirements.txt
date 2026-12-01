@@ -1,0 +1,7 @@
+faster-whisper
+av<16
+numpy
+requests
+tzdata
+pywinauto
+pywin32
