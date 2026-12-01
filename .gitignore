@@ -2,3 +2,6 @@ audio/
 __pycache__/
 *.log
 *.apk
+cards/week*.txt
+!cards/*.example.txt
+called.json

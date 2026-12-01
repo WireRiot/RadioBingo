@@ -18,6 +18,21 @@ object Store {
     fun nextListen(ctx: Context): String? = prefs(ctx).getString("next", null)
     fun setNextListen(ctx: Context, text: String?) = prefs(ctx).edit().putString("next", text).apply()
 
+    fun card(ctx: Context, week: Int): List<List<Int>>? =
+        prefs(ctx).getString("card-$week", null)?.let { runCatching { Bingo.parseCard(it) }.getOrNull() }
+    fun setCard(ctx: Context, week: Int, text: String) = prefs(ctx).edit().putString("card-$week", text).apply()
+
+    fun called(ctx: Context, week: Int): Set<Int> =
+        prefs(ctx).getString("called-$week", "")!!.split(",").mapNotNull { it.toIntOrNull() }.toSet()
+
+    /** Records [numbers] for [week]; returns the ones that are new. */
+    fun addCalled(ctx: Context, week: Int, numbers: List<Int>): List<Int> {
+        val have = called(ctx, week)
+        val new = numbers.filter { it !in have }.distinct()
+        if (new.isNotEmpty()) prefs(ctx).edit().putString("called-$week", (have + new).joinToString(",")).apply()
+        return new
+    }
+
     fun log(ctx: Context, msg: String) = append(File(ctx.filesDir, "events.log"), msg)
     fun transcript(ctx: Context, label: String, text: String) =
         append(File(ctx.filesDir, "transcripts.log"), "[$label] $text")

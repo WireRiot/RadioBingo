@@ -43,12 +43,27 @@ class ListenService : Service() {
     }
 
     private fun listen(test: Boolean) {
-        // TODO: StreamDecoder -> Vosk recognizer -> Detector.detect -> onMatch
+        // TODO: StreamDecoder -> Vosk recognizer -> Detector.calls -> onCalls
         Store.log(this, if (test) "test listen" else "listen")
     }
 
-    private fun onMatch(match: String, label: String, test: Boolean) {
-        // TODO: act on a match (e.g. SmsSender.send) and alert
+    private fun onCalls(calls: List<Pair<Char, Int>>, week: Int) {
+        val new = Store.addCalled(this, week, calls.map { it.second })
+        if (new.isEmpty()) return
+        val names = calls.filter { it.second in new }.joinToString(", ") { "${it.first}-${it.second}" }
+        Store.log(this, "week $week called: $names")
+        val card = Store.card(this, week) ?: return alert("Bingo Bells", "Called: $names (no week $week card entered)")
+        val called = Store.called(this, week)
+        if (Bingo.winningLines(card, called).isNotEmpty()) {
+            alert("BINGO!", "Called: $names. Call Hub City Radio now - first caller wins!")
+        } else {
+            alert("Bingo Bells", "Called: $names. Need ${Bingo.closest(card, called)}")
+        }
+    }
+
+    private fun alert(title: String, text: String) {
+        // TODO: high-priority notification with sound
+        Store.log(this, "$title: $text")
     }
 
     private fun createChannels() {

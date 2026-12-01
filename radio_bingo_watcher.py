@@ -1,15 +1,21 @@
-"""Records a radio stream around the top of each hour, transcribes it locally with Whisper and acts on matches."""
+"""Listens to KQKD at each Bingo Bells call time, transcribes locally with Whisper, marks your card and alerts on a bingo."""
 import argparse
+import ctypes
 import datetime as dt
-import subprocess
+import threading
 import time
+import winsound
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-TZ = ZoneInfo("America/Denver")
+import requests
+
+import bingo
+
+TZ = ZoneInfo("America/Chicago")       # Hub City Radio, Aberdeen SD
 STREAM_URL = "https://ice24.securenetsystems.net/KQKD"  # KQKD live stream (AAC/ADTS, 64 kbps)
-FIRST_HOUR, LAST_HOUR = 6, 18          # listening hours, inclusive
-LEAD_MIN, TAIL_MIN = 2, 12             # listen from :58 until :12
+CALL_TIMES = [(7, 40), (12, 0), (17, 0)]  # weekdays, Nov 30 - Dec 23
+LEAD_MIN, TAIL_MIN = 5, 15             # listen from 5 min before each call time until 15 min after
 CHUNK_SEC = 60
 MODEL_NAME = "small.en"
 
@@ -17,7 +23,6 @@ HERE = Path(__file__).parent
 AUDIO_DIR = HERE / "audio"
 STATUS_FILE = HERE / "watcher.log"
 TRANSCRIPT_FILE = HERE / "transcripts.log"
-AUTO_SEND = False                      # master switch for texting matches through Phone Link
 
 
 def log(msg, path=STATUS_FILE):
@@ -27,40 +32,72 @@ def log(msg, path=STATUS_FILE):
         f.write(line + "\n")
 
 
+def alert(title, body):
+    """Beeps plus a stay-on-top dialog, without blocking the watcher."""
+    def show():
+        for _ in range(3):
+            winsound.Beep(1200, 300)
+        ctypes.windll.user32.MessageBoxW(0, body, title, 0x40 | 0x40000)  # MB_ICONINFORMATION | MB_TOPMOST
+    threading.Thread(target=show, daemon=True).start()
+
+
 def record(url, path, seconds):
     """Save `seconds` of the stream at `url` to `path`."""
-    raise NotImplementedError
+    end = time.monotonic() + seconds
+    with requests.get(url, stream=True, timeout=15) as r, open(path, "wb") as f:
+        r.raise_for_status()
+        for block in r.iter_content(8192):
+            f.write(block)
+            if time.monotonic() >= end:
+                break
 
 
 def transcribe(model, path):
     """Return the text spoken in the audio file at `path`."""
+    # no vad_filter: it drops speech over a music bed, which is how DJs read the numbers
     segments, _ = model.transcribe(str(path), language="en")
     return " ".join(s.text.strip() for s in segments)
 
 
-def find_match(text):
-    """Whatever we're watching for in `text`, or None."""
-    return None  # TODO: implement
+def on_calls(calls, week, label):
+    new = bingo.add_called(week, [n for _, n in calls])
+    if not new:
+        return
+    called = bingo.load_called()[str(week)]
+    names = ", ".join(f"{letter}-{n}" for letter, n in calls if n in new)
+    log(f"[{label}] week {week} new: {names}  (all: {sorted(called)})")
+    card = bingo.load_card(week)
+    if card is None:
+        alert("Bingo Bells", f"Called: {names}\n\nNo card in cards/week{week}.txt yet.")
+        return
+    wins = bingo.winning_lines(card, called)
+    if wins:
+        log(f"[{label}] BINGO: {wins}")
+        alert("BINGO!", f"Called: {names}\n\nBINGO on {wins[0]}\nCall Hub City Radio now - first caller wins!")
+    else:
+        left, need = bingo.closest(card, called)
+        alert("Bingo Bells", f"Called: {names}\n\n{left} away from a bingo (need {need}).")
 
 
-def on_match(match, label):
-    log(f"[{label}] match: {match}")
-    if AUTO_SEND:
-        import phone_link_sms
-        phone_link_sms.send(match)
-
-
-def watch_window(model, end):
+def watch_window(model, end, week):
     AUDIO_DIR.mkdir(exist_ok=True)
     label = dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
+    prev = ""
     while dt.datetime.now(TZ) < end:
         path = AUDIO_DIR / f"{dt.datetime.now(TZ):%Y%m%d-%H%M%S}.aac"
-        record(STREAM_URL, path, CHUNK_SEC)
+        try:
+            record(STREAM_URL, path, CHUNK_SEC)
+        except requests.RequestException as e:
+            log(f"[{label}] stream error: {e}")
+            time.sleep(5)
+            continue
         text = transcribe(model, path)
         with open(TRANSCRIPT_FILE, "a", encoding="utf-8") as f:
             f.write(f"[{label}] {text}\n")
-        if match := find_match(text):
-            on_match(match, label)
+        # include the end of the previous chunk so a call split across chunks is still caught
+        if calls := bingo.find_calls(prev[-100:] + " " + text):
+            on_calls(calls, week, label)
+        prev = text
 
 
 def cleanup_audio(max_age_hours=24):
@@ -71,14 +108,17 @@ def cleanup_audio(max_age_hours=24):
 
 
 def next_window(now):
-    """Start and end of the next listening window after `now`."""
-    for day in range(2):
-        for hour in range(FIRST_HOUR, LAST_HOUR + 1):
-            top = (now + dt.timedelta(days=day)).replace(hour=hour, minute=0, second=0, microsecond=0)
-            start, end = top - dt.timedelta(minutes=LEAD_MIN), top + dt.timedelta(minutes=TAIL_MIN)
-            if end > now:
-                return max(start, now), end
-    raise RuntimeError("no window found")
+    """Start and end of the next listening window after `now`, or None once the promotion is over."""
+    day = max(now.date(), bingo.FIRST_DAY)
+    while day <= bingo.LAST_DAY:
+        if day.weekday() < 5:
+            for hour, minute in CALL_TIMES:
+                at = dt.datetime(day.year, day.month, day.day, hour, minute, tzinfo=TZ)
+                start, end = at - dt.timedelta(minutes=LEAD_MIN), at + dt.timedelta(minutes=TAIL_MIN)
+                if end > now:
+                    return max(start, now), end
+        day += dt.timedelta(days=1)
+    return None
 
 
 def main():
@@ -90,14 +130,16 @@ def main():
     model = WhisperModel(MODEL_NAME, device="cpu", compute_type="int8")
 
     if args.test:
-        watch_window(model, dt.datetime.now(TZ) + dt.timedelta(seconds=CHUNK_SEC))
+        now = dt.datetime.now(TZ)
+        watch_window(model, now + dt.timedelta(seconds=CHUNK_SEC), bingo.week_of(now.date()) or 0)
         return
-    while True:
-        start, end = next_window(dt.datetime.now(TZ))
-        log(f"next window {start:%H:%M}-{end:%H:%M}")
+    while window := next_window(dt.datetime.now(TZ)):
+        start, end = window
+        log(f"next window {start:%a %m-%d %H:%M}-{end:%H:%M}")
         time.sleep(max(0, (start - dt.datetime.now(TZ)).total_seconds()))
-        watch_window(model, end)
+        watch_window(model, end, bingo.week_of(start.date()))
         cleanup_audio()
+    log("Bingo Bells is over")
 
 
 if __name__ == "__main__":

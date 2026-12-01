@@ -9,16 +9,27 @@ import java.time.ZonedDateTime
 
 /** Exact alarms that wake the app shortly before each listening window. */
 object Schedule {
-    /** Start and end of the next listening window after [now]. */
-    fun nextWindow(ctx: Context, now: ZonedDateTime, skipThrough: ZonedDateTime? = null): Pair<ZonedDateTime, ZonedDateTime> {
-        // TODO: respect Config.FIRST_HOUR..LAST_HOUR and skipThrough
-        val start = now.plusHours(1).withMinute(0).withSecond(0).withNano(0).minusMinutes(Config.LEAD_MIN)
-        return start to start.plusMinutes(Config.LEAD_MIN + Config.TAIL_MIN)
+    /** Start and end of the next weekday listening window after [now], or null once the promotion is over. */
+    fun nextWindow(now: ZonedDateTime, skipThrough: ZonedDateTime? = null): Pair<ZonedDateTime, ZonedDateTime>? {
+        val after = maxOf(now, skipThrough ?: now).withZoneSameInstant(Config.ZONE)
+        var day = maxOf(after.toLocalDate(), Config.FIRST_DAY)
+        while (day <= Config.LAST_DAY) {
+            if (day.dayOfWeek.value <= 5) {
+                for (t in Config.CALL_TIMES) {
+                    val at = ZonedDateTime.of(day, t, Config.ZONE)
+                    val start = at.minusMinutes(Config.LEAD_MIN)
+                    val end = at.plusMinutes(Config.TAIL_MIN)
+                    if (end > after) return maxOf(start, after) to end
+                }
+            }
+            day = day.plusDays(1)
+        }
+        return null
     }
 
     fun scheduleNext(ctx: Context, skipThrough: ZonedDateTime? = null) {
         if (!Store.enabled(ctx)) return
-        val (start, _) = nextWindow(ctx, ZonedDateTime.now(), skipThrough)
+        val (start, _) = nextWindow(ZonedDateTime.now(), skipThrough) ?: return cancel(ctx)
         ctx.getSystemService(AlarmManager::class.java)
             .setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, start.toInstant().toEpochMilli(), alarmIntent(ctx))
         Store.setNextListen(ctx, start.toString())
