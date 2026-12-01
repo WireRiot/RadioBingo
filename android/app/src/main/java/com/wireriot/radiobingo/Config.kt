@@ -2,7 +2,7 @@ package com.wireriot.radiobingo
 
 /** App-wide settings. Fill these in for the station and contest being watched. */
 object Config {
-    const val STREAM_URL = ""          // live stream (AAC/ADTS)
+    const val STREAM_URL = "https://ice24.securenetsystems.net/KQKD" // KQKD live stream (AAC/ADTS, 64 kbps)
     const val STATION_NUMBER = ""      // where results are texted, digits only
     const val STATION_DISPLAY = ""
 

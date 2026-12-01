@@ -2,6 +2,8 @@
 
 Skeleton with the same architecture as [RadioScrapper](https://github.com/WireRiot/RadioScrapper): a Windows desktop watcher plus a standalone Android app. Nothing is implemented beyond the scaffolding yet.
 
+Station: **KQKD** — stream `https://ice24.securenetsystems.net/KQKD` (Icecast, AAC/ADTS 64 kbps), [web player](https://radio.securenetsystems.net/cwa/index.cfm?stationCallSign=KQKD), now-playing history `https://streamdb9web.securenetsystems.net/player_status_update/KQKD_history.xml`.
+
 ## Layout
 
 | Path | Role |

@@ -7,7 +7,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/Denver")
-STREAM_URL = ""                        # live stream to record
+STREAM_URL = "https://ice24.securenetsystems.net/KQKD"  # KQKD live stream (AAC/ADTS, 64 kbps)
 FIRST_HOUR, LAST_HOUR = 6, 18          # listening hours, inclusive
 LEAD_MIN, TAIL_MIN = 2, 12             # listen from :58 until :12
 CHUNK_SEC = 60
