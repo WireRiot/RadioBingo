@@ -44,6 +44,17 @@ class Card(unittest.TestCase):
         self.assertEqual(bingo.closest(self.card, [1, 2, 3, 4]), (1, [5]))
 
 
+class Posted(unittest.TestCase):
+    def test_contest_page(self):
+        page = ("<p><strong>Bingo Numbers Announced:</strong></p>\n"
+                "<p>11/30/26 &#8211; I18, B8, N43, N45, N39, B12, I22, N40, and B1</p>\n"
+                "<p>12/1/26 – G52, O70</p><h3>Contest Rules:</h3>")
+        self.assertEqual(bingo.parse_posted(page), {
+            dt.date(2026, 11, 30): [18, 8, 43, 45, 39, 12, 22, 40, 1],
+            dt.date(2026, 12, 1): [52, 70],
+        })
+
+
 class Weeks(unittest.TestCase):
     def test_weeks(self):
         self.assertEqual(bingo.week_of(dt.date(2026, 11, 30)), 1)

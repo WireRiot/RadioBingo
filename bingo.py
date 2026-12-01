@@ -8,6 +8,8 @@ FIRST_DAY = dt.date(2026, 11, 30)
 LAST_DAY = dt.date(2026, 12, 23)
 COLUMNS = {"B": range(1, 16), "I": range(16, 31), "N": range(31, 46), "G": range(46, 61), "O": range(61, 76)}
 
+CONTEST_URL = "https://hubcityradio.com/contest/2026-bingo-bells/"  # lists "Bingo Numbers Announced" by day
+
 HERE = Path(__file__).parent
 CARDS_DIR = HERE / "cards"
 CALLED_FILE = HERE / "called.json"
@@ -85,6 +87,26 @@ def closest(card, called):
     marked = set(called) | {0}
     need = min(([n for n in line if n not in marked] for line in lines(card)), key=len)
     return len(need), need
+
+
+_POSTED_DAY = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{2})\s*[–—-]\s*((?:[BINGO]\s*\d{1,2}[\s,]*(?:and\s+)?)+)", re.I)
+
+
+def parse_posted(page):
+    """{date: [numbers]} from the contest page's "Bingo Numbers Announced" list (HTML or text)."""
+    text = re.sub(r"<[^>]+>", " ", page).replace("&#8211;", "–").replace("&ndash;", "–")
+    out = {}
+    for m in _POSTED_DAY.finditer(text):
+        day = dt.date(2000 + int(m.group(3)), int(m.group(1)), int(m.group(2)))
+        out[day] = [n for _, n in find_calls(m.group(4))]
+    return out
+
+
+def fetch_posted():
+    import requests
+    r = requests.get(CONTEST_URL, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+    r.raise_for_status()
+    return parse_posted(r.text)
 
 
 def load_called():

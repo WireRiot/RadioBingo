@@ -59,6 +59,19 @@ def transcribe(model, path):
     return " ".join(s.text.strip() for s in segments)
 
 
+def sync_posted():
+    """Merge in the numbers Hub City Radio posts on its contest page, in case we missed or misheard any."""
+    try:
+        posted = bingo.fetch_posted()
+    except Exception as e:  # noqa: BLE001 - the radio is the primary source; the page is a backup
+        log(f"contest page: {e}")
+        return
+    for day, numbers in sorted(posted.items()):
+        if week := bingo.week_of(day):
+            calls = [(next(k for k, r in bingo.COLUMNS.items() if n in r), n) for n in numbers]
+            on_calls(calls, week, f"posted {day:%m/%d}")
+
+
 def on_calls(calls, week, label):
     new = bingo.add_called(week, [n for _, n in calls])
     if not new:
@@ -133,12 +146,14 @@ def main():
         now = dt.datetime.now(TZ)
         watch_window(model, now + dt.timedelta(seconds=CHUNK_SEC), bingo.week_of(now.date()) or 0)
         return
+    sync_posted()
     while window := next_window(dt.datetime.now(TZ)):
         start, end = window
         log(f"next window {start:%a %m-%d %H:%M}-{end:%H:%M}")
         time.sleep(max(0, (start - dt.datetime.now(TZ)).total_seconds()))
         watch_window(model, end, bingo.week_of(start.date()))
         cleanup_audio()
+        sync_posted()
     log("Bingo Bells is over")
 
 
